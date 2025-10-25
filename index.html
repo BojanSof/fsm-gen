@@ -1,0 +1,1431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FSM Generator</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Vis.js Network Library -->
+    <script type="text/javascript" src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+    
+    <style>
+        /* Vis.js network container must have a defined height */
+        #fsm-canvas {
+            height: 600px;
+            width: 100%;
+            border: 2px solid #e5e7eb; /* tailwind's gray-200 */
+            border-radius: 0.5rem; /* tailwind's rounded-lg */
+            background-color: #f9fafb; /* tailwind's gray-50 */
+        }
+
+        /* Custom accent color */
+        :root {
+            --accent-color: #1d4f8b;
+        }
+
+        .bg-accent {
+            background-color: var(--accent-color);
+        }
+
+        .text-accent {
+            color: var(--accent-color);
+        }
+        
+        .border-accent {
+            border-color: var(--accent-color);
+        }
+        
+        .hover\:bg-accent-dark:hover {
+            background-color: #163e6e; /* A slightly darker shade */
+        }
+        
+        /* Custom toast for notifications */
+        #toast {
+            position: fixed;
+            bottom: 2rem;
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 0.75rem 1.5rem;
+            border-radius: 0.5rem;
+            color: white;
+            font-weight: 500;
+            z-index: 50;
+            opacity: 0;
+            transition: opacity 0.3s ease-in-out, transform 0.3s ease-in-out;
+            pointer-events: none;
+        }
+        
+        #toast.show {
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
+        }
+        
+        /* Style for the code output */
+        #code-output {
+            background-color: #1e1e1e; /* Dark background for code */
+            color: #d4d4d4; /* Light text for code */
+            font-family: 'Courier New', Courier, monospace;
+            border-radius: 0.5rem;
+            padding: 1rem;
+            overflow-x: auto;
+            min-height: 200px;
+            max-height: 400px;
+        }
+        
+        /* Selected state for 'Add Transition' button */
+        .btn-toggled {
+            background-color: #163e6e; /* Darker accent */
+            box-shadow: inset 0 2px 4px 0 rgba(0, 0, 0, 0.06);
+        }
+    </style>
+</head>
+<body class="bg-gray-100 font-sans leading-normal tracking-normal">
+
+    <!-- Header -->
+    <header class="bg-accent text-white p-4 shadow-md">
+        <div class="container mx-auto max-w-7xl">
+            <h1 class="text-3xl font-bold">Finite State Machine (FSM) Generator</h1>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="container mx-auto max-w-7xl mt-6 mb-6 p-4">
+        <div class="flex flex-col lg:flex-row gap-6">
+
+            <!-- FSM Diagram Panel -->
+            <div class="lg:w-2/3 w-full bg-white p-6 rounded-lg shadow-xl">
+                <h2 class="text-2xl font-semibold mb-4 text-gray-800">FSM Diagram</h2>
+                <div id="fsm-canvas-container">
+                    <div id="fsm-canvas"></div>
+                </div>
+            </div>
+
+            <!-- Controls & Generation Panel -->
+            <div class="lg:w-1/3 w-full flex flex-col gap-6">
+                
+                <!-- Controls Panel -->
+                <div class="bg-white p-6 rounded-lg shadow-xl">
+                    <h2 class="text-2xl font-semibold mb-4 text-gray-800">Controls</h2>
+                    
+                    <!-- Diagram Actions -->
+                    <div class="grid grid-cols-2 gap-4 mb-4">
+                        <button id="btn-add-state" class="bg-accent text-white font-medium py-2 px-4 rounded-lg shadow hover:bg-accent-dark transition duration-300">
+                            Add State
+                        </button>
+                        <button id="btn-add-transition" class="bg-accent text-white font-medium py-2 px-4 rounded-lg shadow hover:bg-accent-dark transition duration-300">
+                            Add Transition
+                        </button>
+                        <button id="btn-fit-content" class="bg-gray-600 text-white font-medium py-2 px-4 rounded-lg shadow hover:bg-gray-700 transition duration-300">
+                            Fit Content
+                        </button>
+                        <button id="btn-beautify" class="bg-gray-600 text-white font-medium py-2 px-4 rounded-lg shadow hover:bg-gray-700 transition duration-300">
+                            Beautify Layout
+                        </button>
+                    </div>
+                    <div class="mb-4">
+                        <button id="btn-delete-selected" class="w-full bg-red-600 text-white font-medium py-2 px-4 rounded-lg shadow hover:bg-red-700 transition duration-300">
+                            Delete Selected
+                        </button>
+                    </div>
+                    
+                    <div class="mb-4">
+                        <button id="btn-clear-diagram" class="w-full bg-gray-200 text-gray-800 font-medium py-2 px-4 rounded-lg shadow-sm hover:bg-gray-300 transition duration-300">
+                            Clear Whole Diagram
+                        </button>
+                    </div>
+
+                    <!-- Node Editor -->
+                    <div id="node-editor" class="hidden mt-6 pt-4 border-t border-gray-200">
+                        <h3 class="text-xl font-semibold mb-3 text-gray-700">Edit Node</h3>
+                        <p class="mb-3">Selected Node: <strong id="node-label" class="text-accent"></strong></p>
+                        
+                        <div class="mb-3">
+                            <label for="node-label-input" class="block text-sm font-medium text-gray-700 mb-1">
+                                Node Label
+                            </label>
+                            <input type="text" id="node-label-input" class="w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-accent">
+                        </div>
+                        <button id="btn-update-node" class="w-full bg-accent text-white font-medium py-2 px-4 rounded-lg shadow hover:bg-accent-dark transition duration-300 mb-3">
+                            Update Label
+                        </button>
+
+                        <div class="flex flex-col gap-3 mt-3 pt-3 border-t border-gray-200">
+                            <button id="btn-set-initial" class="bg-blue-600 text-white font-medium py-2 px-4 rounded-lg shadow hover:bg-blue-700 transition duration-300">
+                                Set as Initial State
+                            </button>
+                            <button id="btn-toggle-final" class="bg-green-600 text-white font-medium py-2 px-4 rounded-lg shadow hover:bg-green-700 transition duration-300">
+                                Toggle Final State
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Edge Editor -->
+                    <div id="edge-editor" class="hidden mt-6 pt-4 border-t border-gray-200">
+                        <h3 class="text-xl font-semibold mb-3 text-gray-700">Edit Transition</h3>
+                        <div class="mb-3">
+                            <label for="edge-label-input" class="block text-sm font-medium text-gray-700 mb-1">
+                                Transition Input(s) <span class="text-xs text-gray-500">(comma-separated)</span>
+                            </label>
+                            <input type="text" id="edge-label-input" class="w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-accent" placeholder="e.g., a, b, 0">
+                        </div>
+                        <button id="btn-update-edge" class="w-full bg-accent text-white font-medium py-2 px-4 rounded-lg shadow hover:bg-accent-dark transition duration-300">
+                            Update Label
+                        </button>
+                    </div>
+
+                </div>
+
+                <!-- Load Example Panel -->
+                <div class="bg-white p-6 rounded-lg shadow-xl">
+                    <h2 class="text-2xl font-semibold mb-4 text-gray-800">Load Example</h2>
+                    <p class="text-sm text-gray-600 mb-4">Loading an example will clear your current diagram.</p>
+                    <div class="flex flex-col gap-3">
+                        <button id="btn-ex-turnstile" class="w-full bg-gray-200 text-gray-800 font-medium py-2 px-4 rounded-lg shadow-sm hover:bg-gray-300 transition duration-300">
+                            Turnstile (Locked/Unlocked)
+                        </button>
+                        <button id="btn-ex-traffic-light" class="w-full bg-gray-200 text-gray-800 font-medium py-2 px-4 rounded-lg shadow-sm hover:bg-gray-300 transition duration-300">
+                            Traffic Light (Red/Green/Yellow)
+                        </button>
+                        <button id="btn-ex-recognizer" class="w-full bg-gray-200 text-gray-800 font-medium py-2 px-4 rounded-lg shadow-sm hover:bg-gray-300 transition duration-300">
+                            Recognizer (Accepts "ab")
+                        </button>
+                        <button id="btn-ex-button-handler" class="w-full bg-gray-200 text-gray-800 font-medium py-2 px-4 rounded-lg shadow-sm hover:bg-gray-300 transition duration-300">
+                            Button Press Handler
+                        </button>
+                        <button id="btn-ex-battery-charger" class="w-full bg-gray-200 text-gray-800 font-medium py-2 px-4 rounded-lg shadow-sm hover:bg-gray-300 transition duration-300">
+                            Li-Ion Battery Charger
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Code Generation Panel -->
+                <div class="bg-white p-6 rounded-lg shadow-xl">
+                    <h2 class="text-2xl font-semibold mb-4 text-gray-800">Generate Code</h2>
+                    
+                    <div class="mb-4">
+                        <label for="language-select" class="block text-sm font-medium text-gray-700 mb-1">Target Language</label>
+                        <select id="language-select" class="w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-accent">
+                            <option value="c">C</option>
+                            <option value="cpp">C++</option>
+                            <option value="python">Python</option>
+                        </select>
+                    </div>
+
+                    <button id="btn-generate-code" class="w-full bg-accent text-white font-bold py-3 px-4 rounded-lg shadow-lg hover:bg-accent-dark transition duration-300 text-lg">
+                        Generate
+                    </button>
+
+                    <div class="mt-6 relative">
+                        <h3 class="text-xl font-semibold mb-3 text-gray-700">Output</h3>
+                        <button id="btn-copy-code" class="absolute top-0 right-0 bg-gray-600 text-white text-xs font-medium py-1 px-3 rounded-lg hover:bg-gray-700 transition duration-300 opacity-75 hover:opacity-100">
+                            Copy
+                        </button>
+                        <pre id="code-output" class="text-sm"><code>// Generated code will appear here...</code></pre>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Edge Input Modal -->
+    <div id="edge-modal" class="hidden fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-40">
+        <div class="relative top-20 mx-auto p-5 border w-96 shadow-lg rounded-md bg-white z-50">
+            <div class="mt-3 text-center">
+                <h3 class="text-lg leading-6 font-medium text-gray-900">Add Transition</h3>
+                <div class="mt-2 px-7 py-3">
+                    <label for="modal-edge-label-input" class="block text-sm font-medium text-gray-700 text-left mb-1">
+                        Transition Input(s) <span class="text-xs text-gray-500">(comma-separated)</span>
+                    </label>
+                    <input type="text" id="modal-edge-label-input" class="w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-accent" placeholder="e.g., a, b, 0">
+                </div>
+                <div class="items-center px-4 py-3 gap-4 flex">
+                    <button id="modal-btn-cancel" class="w-full px-4 py-2 bg-gray-300 text-gray-800 rounded-lg font-medium hover:bg-gray-400 transition duration-300">
+                        Cancel
+                    </button>
+                    <button id="modal-btn-save" class="w-full px-4 py-2 bg-accent text-white rounded-lg font-medium hover:bg-accent-dark transition duration-300">
+                        Save
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Confirmation Modal -->
+    <div id="confirm-modal" class="hidden fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-40">
+        <div class="relative top-20 mx-auto p-5 border w-96 shadow-lg rounded-md bg-white z-50">
+            <div class="mt-3 text-center">
+                <h3 class="text-lg leading-6 font-medium text-gray-900">Are you sure?</h3>
+                <div class="mt-2 px-7 py-3">
+                    <p id="confirm-message" class="text-sm text-gray-500">This action will clear your current diagram.</p>
+                </div>
+                <div class="items-center px-4 py-3 gap-4 flex">
+                    <button id="confirm-btn-cancel" class="w-full px-4 py-2 bg-gray-300 text-gray-800 rounded-lg font-medium hover:bg-gray-400 transition duration-300">
+                        Cancel
+                    </button>
+                    <button id="confirm-btn-proceed" class="w-full px-4 py-2 bg-red-600 text-white rounded-lg font-medium hover:bg-red-700 transition duration-300">
+                        Proceed
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="bg-gray-800">
+        <span id="toast-message"></span>
+    </div>
+
+    <script type_id="text/javascript">
+        document.addEventListener('DOMContentLoaded', () => {
+
+            // --- GLOBAL STATE & REFERENCES ---
+            let network = null;
+            let initialStateId = null;
+            let stateCounter = 0;
+            const accentColor = '#1d4f8b';
+            
+            // Modal state
+            let edgeAddData = null;
+            let edgeAddCallback = null;
+            let pendingExampleLoad = null; // Store the function to call after confirm
+
+            // vis.js DataSets
+            const nodes = new vis.DataSet([]);
+            const edges = new vis.DataSet([]);
+
+            // DOM Element References
+            const canvasContainer = document.getElementById('fsm-canvas');
+            const nodeEditor = document.getElementById('node-editor');
+            const edgeEditor = document.getElementById('edge-editor');
+            const nodeLabelEl = document.getElementById('node-label');
+            const nodeLabelInput = document.getElementById('node-label-input'); 
+            const edgeLabelInput = document.getElementById('edge-label-input');
+            const addTransitionBtn = document.getElementById('btn-add-transition');
+            const codeOutputEl = document.querySelector('#code-output code');
+            
+            // Modal DOM elements
+            const edgeModal = document.getElementById('edge-modal');
+            const modalEdgeLabelInput = document.getElementById('modal-edge-label-input');
+            const modalBtnSave = document.getElementById('modal-btn-save');
+            const modalBtnCancel = document.getElementById('modal-btn-cancel');
+            
+            // Confirm Modal DOM elements
+            const confirmModal = document.getElementById('confirm-modal');
+            const confirmMessage = document.getElementById('confirm-message');
+            const confirmBtnProceed = document.getElementById('confirm-btn-proceed');
+            const confirmBtnCancel = document.getElementById('confirm-btn-cancel');
+            
+            // --- FSM LOGIC & HELPERS ---
+
+            /**
+             * Shows a toast notification.
+             * @param {string} message - The message to display.
+             * @param {string} [bgColor='bg-gray-800'] - The Tailwind background color class.
+             */
+            function showToast(message, bgColor = 'bg-gray-800') {
+                const toast = document.getElementById('toast');
+                const toastMessage = document.getElementById('toast-message');
+                
+                // Remove old color classes
+                toast.className = toast.className.replace(/bg-\S+/g, '');
+                // Add new color class
+                toast.classList.add(bgColor);
+                
+                toastMessage.textContent = message;
+                toast.classList.add('show');
+                
+                setTimeout(() => {
+                    toast.classList.remove('show');
+                }, 3000);
+            }
+
+            /**
+             * Updates the visual style of all nodes based on their properties (initial, final).
+             */
+            function updateNodeStyles() {
+                const updatedNodes = nodes.get().map(node => {
+                    const style = {
+                        shape: 'circle',
+                        borderWidth: 2,
+                        // Set fixed size constraints
+                        widthConstraint: 80, 
+                        heightConstraint: 80,
+                        color: {
+                            border: accentColor,
+                            background: '#ffffff',
+                            highlight: { border: accentColor, background: '#f0f0f0' },
+                            hover: { border: accentColor, background: '#f0f0f0' }
+                        },
+                        font: { 
+                            color: '#333333',
+                            size: 16,
+                            bold: {},
+                            multi: 'html' // Allow HTML for wrapping
+                        }
+                    };
+
+                    if (node.isFinal) {
+                        style.color.background = '#dcfce7'; // Light green (tailwind's green-100)
+                    }
+                    if (node.id === initialStateId) {
+                        style.borderWidth = 4;
+                        style.color.border = '#000000'; // Black border for initial state
+                    }
+                    
+                    return { ...node, ...style };
+                });
+                nodes.update(updatedNodes);
+            }
+            
+            /**
+             * Sets a node as the single initial state.
+             * @param {string|number} nodeId - The ID of the node to set as initial.
+             */
+            function setInitialState(nodeId) {
+                if (initialStateId === nodeId) {
+                    // Already initial, do nothing
+                    return;
+                }
+                initialStateId = nodeId;
+                updateNodeStyles();
+                showToast(`Node ${nodes.get(nodeId).label} set as Initial State.`);
+            }
+
+            /**
+             * Toggles the 'final' property of a node.
+             * @param {string|number} nodeId - The ID of the node to toggle.
+             */
+            function toggleFinalState(nodeId) {
+                try {
+                    const node = nodes.get(nodeId);
+                    if (node) {
+                        nodes.update({ id: nodeId, isFinal: !node.isFinal });
+                        updateNodeStyles();
+                        showToast(`Node ${node.label} ${!node.isFinal ? 'set as Final State' : 'unset as Final State'}.`);
+                    }
+                } catch (err) {
+                    console.error("Error toggling final state:", err);
+                }
+            }
+
+            /**
+             * Resets and hides all contextual editor panels.
+             */
+            function resetEditors() {
+                nodeEditor.classList.add('hidden');
+                edgeEditor.classList.add('hidden');
+                network.unselectAll();
+            }
+
+            /**
+             * Clears all nodes and edges from the diagram.
+             */
+            function clearDiagram() {
+                nodes.clear();
+                edges.clear();
+                initialStateId = null;
+                stateCounter = 0;
+                resetEditors();
+            }
+
+            // --- Modal Logic ---
+            function showEdgeModal(data, callback) {
+                edgeAddData = data;
+                edgeAddCallback = callback;
+                modalEdgeLabelInput.value = 'a'; // Default value
+                edgeModal.classList.remove('hidden');
+                modalEdgeLabelInput.focus();
+                modalEdgeLabelInput.select();
+            }
+
+            function hideEdgeModal() {
+                edgeAddData = null;
+                edgeAddCallback = null;
+                edgeModal.classList.add('hidden');
+                // Clean up UI
+                network.disableEditMode();
+                addTransitionBtn.classList.remove('btn-toggled');
+                addTransitionBtn.textContent = 'Add Transition';
+            }
+
+            // --- Confirm Modal Logic ---
+            function showConfirmModal(message, onConfirm) {
+                pendingExampleLoad = onConfirm;
+                confirmMessage.textContent = message;
+                confirmModal.classList.remove('hidden');
+            }
+            
+            function hideConfirmModal() {
+                pendingExampleLoad = null;
+                confirmModal.classList.add('hidden');
+            }
+
+            // --- Example Loaders ---
+            function loadTurnstileExample() {
+                clearDiagram();
+                nodes.add([
+                    { id: 's0', label: 'Locked', isFinal: false, x: 0, y: 0, fixed: true },
+                    { id: 's1', label: 'Unlocked', isFinal: false, x: 200, y: 0, fixed: true }
+                ]);
+                edges.add([
+                    { from: 's0', to: 's0', label: 'push' },
+                    { from: 's0', to: 's1', label: 'coin' },
+                    { from: 's1', to: 's1', label: 'coin' },
+                    { from: 's1', to: 's0', label: 'push' }
+                ]);
+                stateCounter = 2; // Next node will be s2
+                setInitialState('s0');
+                updateNodeStyles();
+                network.fit();
+                showToast("Loaded Turnstile Example", "bg-accent");
+            }
+            
+            function loadTrafficLightExample() {
+                clearDiagram();
+                nodes.add([
+                    { id: 's0', label: 'Red', isFinal: false, x: 0, y: 0, fixed: true },
+                    { id: 's1', label: 'Green', isFinal: false, x: 0, y: 200, fixed: true },
+                    { id: 's2', label: 'Yellow', isFinal: false, x: -150, y: 100, fixed: true }
+                ]);
+                edges.add([
+                    { from: 's0', to: 's1', label: 'timer' },
+                    { from: 's1', to: 's2', label: 'timer' },
+                    { from: 's2', to: 's0', label: 'timer' }
+                ]);
+                stateCounter = 3;
+                setInitialState('s0');
+                updateNodeStyles();
+                network.fit();
+                showToast("Loaded Traffic Light Example", "bg-accent");
+            }
+            
+            function loadRecognizerExample() {
+                clearDiagram();
+                nodes.add([
+                    { id: 's0', label: 'Start', isFinal: false, x: 0, y: 0, fixed: true },
+                    { id: 's1', label: 'Got_a', isFinal: false, x: 150, y: 0, fixed: true },
+                    { id: 's2', label: 'Accept', isFinal: true, x: 300, y: 0, fixed: true }
+                ]);
+                edges.add([
+                    { from: 's0', to: 's1', label: 'a' },
+                    { from: 's1', to: 's2', label: 'b' }
+                ]);
+                stateCounter = 3;
+                setInitialState('s0');
+                updateNodeStyles();
+                network.fit();
+                showToast("Loaded 'ab' Recognizer Example", "bg-accent");
+            }
+
+            function loadButtonHandlerExample() {
+                clearDiagram();
+                nodes.add([
+                    { id: 's0', label: 'IDLE', isFinal: false, fixed: true },
+                    { id: 's1', label: 'DEBOUNCE_PRESS', isFinal: false, fixed: true },
+                    { id: 's2', label: 'PRESSED', isFinal: false, fixed: true },
+                    { id: 's3', label: 'LONG_PRESS', isFinal: false, fixed: true },
+                    { id: 's4', label: 'WAIT_FOR_DOUBLE_CLICK', isFinal: false, fixed: true }
+                ]);
+                edges.add([
+                    // from IDLE
+                    { from: 's0', to: 's1', label: 'btn_press' },
+                    // from DEBOUNCE_PRESS
+                    { from: 's1', to: 's2', label: 'timer_ok' },
+                    { from: 's1', to: 's0', label: 'timer_fail' },
+                    // from PRESSED
+                    { from: 's2', to: 's3', label: 'long_press_timer' },
+                    { from: 's2', to: 's4', label: 'btn_release' },
+                    // from LONG_PRESS
+                    { from: 's3', to: 's0', label: 'btn_release' },
+                    // from WAIT_FOR_DOUBLE_CLICK
+                    { from: 's4', to: 's1', label: 'btn_press' }, // Double-click
+                    { from: 's4', to: 's0', label: 'double_click_timer' } // Short-press
+                ]);
+                stateCounter = 5;
+                setInitialState('s0');
+                updateNodeStyles();
+                // Manually beautify this more complex layout
+                document.getElementById('btn-beautify').click();
+                showToast("Loaded Button Handler Example", "bg-accent");
+            }
+
+            function loadBatteryChargerExample() {
+                clearDiagram();
+                nodes.add([
+                    { id: 's0', label: 'IDLE', isFinal: false, fixed: true },
+                    { id: 's1', label: 'PRE_CHARGE', isFinal: false, fixed: true },
+                    { id: 's2', label: 'CONSTANT_CURRENT', isFinal: false, fixed: true },
+                    { id: 's3', label: 'CONSTANT_VOLTAGE', isFinal: false, fixed: true },
+                    { id: 's4', label: 'CHARGE_COMPLETE', isFinal: true, fixed: true },
+                    { id: 's5', label: 'FAULT', isFinal: false, fixed: true }
+                ]);
+                edges.add([
+                    // from IDLE
+                    { from: 's0', to: 's1', label: 'Vbat < 3.0V' },
+                    { from: 's0', to: 's2', label: 'Vbat 3.0-4.19V' },
+                    { from: 's0', to: 's5', label: 'T_out_of_range' },
+                    // from PRE_CHARGE
+                    { from: 's1', to: 's2', label: 'Vbat > 3.0V' },
+                    { from: 's1', to: 's5', label: 'timer_expired_or_T_fault' },
+                    // from CONSTANT_CURRENT
+                    { from: 's2', to: 's3', label: 'Vbat == 4.2V' },
+                    { from: 's2', to: 's5', label: 'T_out_of_range' },
+                    // from CONSTANT_VOLTAGE
+                    { from: 's3', to: 's4', label: 'I_charge < threshold' },
+                    { from: 's3', to: 's5', label: 'T_out_of_range' },
+                    // from CHARGE_COMPLETE
+                    { from: 's4', to: 's0', label: 'batt_disconnected' },
+                    { from: 's4', to: 's2', label: 'Vbat < recharge_V' }, // Optional top-off
+                    // from FAULT
+                    { from: 's5', to: 's0', label: 'reset_or_disconnect' }
+                ]);
+                stateCounter = 6;
+                setInitialState('s0');
+                updateNodeStyles();
+                // Manually beautify this more complex layout
+                document.getElementById('btn-beautify').click();
+                showToast("Loaded Li-Ion Battery Charger Example", "bg-accent");
+            }
+
+
+            // --- VIS.JS NETWORK INITIALIZATION ---
+            
+            function initializeNetwork() {
+                const data = { nodes: nodes, edges: edges };
+                const options = {
+                    locale: 'en',
+                    physics: {
+                        enabled: false, // Physics is OFF by default
+                        solver: 'repulsion',
+                        repulsion: {
+                            centralGravity: 0.1,
+                            springLength: 150,
+                            springConstant: 0.05,
+                            nodeDistance: 200
+                        },
+                        stabilization: {
+                            iterations: 1000,
+                            fit: true,
+                            updateInterval: 50
+                        }
+                    },
+                    edges: {
+                        arrows: 'to',
+                        font: {
+                            align: 'top',
+                            size: 14,
+                            color: '#000000',
+                            strokeWidth: 0
+                        },
+                        smooth: {
+                            type: 'continuous'
+                        }
+                    },
+                    nodes: {
+                        // Set fixed size constraints
+                        widthConstraint: 80, 
+                        heightConstraint: 80,
+                        font: {
+                            size: 16,
+                            bold: {},
+                            multi: 'html' // Allow HTML for wrapping
+                        },
+                        fixed: {
+                            x: true, // Nodes are fixed by default
+                            y: true
+                        },
+                        shapeProperties: {
+                            useImageSize: false,
+                            interpolation: false
+                        }
+                    },
+                    interaction: {
+                        dragNodes: true,
+                        dragView: true,
+                        zoomView: true,
+                        selectConnectedEdges: false
+                    },
+                    manipulation: {
+                        enabled: false, // We use custom buttons
+                        addEdge: (edgeData, callback) => {
+                            showEdgeModal(edgeData, callback);
+                        },
+                        deleteNode: false, // Custom delete
+                        deleteEdge: false  // Custom delete
+                    }
+                };
+                network = new vis.Network(canvasContainer, data, options);
+
+                // This event listener turns off physics after "Beautify Layout" is run
+                network.on("stabilizationIterationsDone", () => {
+                    network.setOptions( { physics: false } );
+                    // Once stabilized, make all nodes fixed at their new positions
+                    nodes.get().forEach(node => {
+                        const pos = network.getPositions(node.id)[node.id];
+                        nodes.update({ 
+                            id: node.id, 
+                            x: pos.x, 
+                            y: pos.y,
+                            fixed: { x: true, y: true } 
+                        });
+                    });
+                });
+
+                // --- VIS.JS EVENT LISTENERS ---
+
+                network.on('select', (params) => {
+                    const { nodes: selectedNodes, edges: selectedEdges } = params;
+
+                    if (selectedNodes.length > 0) {
+                        // Node selected
+                        const nodeId = selectedNodes[0];
+                        const node = nodes.get(nodeId);
+                        nodeLabelEl.textContent = node.label;
+                        nodeLabelInput.value = node.label;
+                        nodeEditor.classList.remove('hidden');
+                        edgeEditor.classList.add('hidden');
+                    } else if (selectedEdges.length > 0) {
+                        // Edge selected
+                        const edgeId = selectedEdges[0];
+                        const edge = edges.get(edgeId);
+                        edgeLabelInput.value = edge.label || '';
+                        edgeEditor.classList.remove('hidden');
+                        nodeEditor.classList.add('hidden');
+                    } else {
+                        // Nothing selected
+                        nodeEditor.classList.add('hidden');
+                        edgeEditor.classList.add('hidden');
+                    }
+                });
+                
+                network.on('deselectNode', () => {
+                    nodeEditor.classList.add('hidden');
+                });
+                
+                network.on('deselectEdge', () => {
+                    edgeEditor.classList.add('hidden');
+                });
+
+                // Stop addEdgeMode if user clicks away
+                network.on("click", (params) => {
+                    if (params.nodes.length === 0 && params.edges.length === 0) {
+                        if (network.manipulation.editMode) {
+                            network.disableEditMode();
+                            addTransitionBtn.classList.remove('btn-toggled');
+                            addTransitionBtn.textContent = 'Add Transition';
+                        }
+                    }
+                });
+
+                // When a node is dragged, temporarily unset its fixed position
+                network.on("dragStart", (params) => {
+                    if (params.nodes.length > 0) {
+                        const nodeId = params.nodes[0];
+                        nodes.update({ id: nodeId, fixed: { x: false, y: false } });
+                    }
+                });
+
+                // When dragging stops, re-fix the node at its new position
+                network.on("dragEnd", (params) => {
+                    if (params.nodes.length > 0) {
+                        const nodeId = params.nodes[0];
+                        const nodePosition = network.getPositions(nodeId);
+                        nodes.update({ 
+                            id: nodeId, 
+                            x: nodePosition[nodeId].x, 
+                            y: nodePosition[nodeId].y,
+                            fixed: { x: true, y: true } 
+                        });
+                    }
+                });
+            }
+
+            // --- DOM EVENT LISTENERS ---
+
+            // Modal Buttons
+            modalBtnSave.addEventListener('click', () => {
+                const label = modalEdgeLabelInput.value.trim();
+                if (label && edgeAddCallback) {
+                    edgeAddData.label = label;
+                    edgeAddCallback(edgeAddData);
+                } else if (!label) {
+                    showToast("Label cannot be empty.", "bg-red-600");
+                    return; // Don't close modal
+                } else {
+                    edgeAddCallback(null); // Cancel
+                }
+                hideEdgeModal();
+            });
+
+            modalBtnCancel.addEventListener('click', () => {
+                if (edgeAddCallback) {
+                    edgeAddCallback(null); // Cancel edge creation
+                }
+                hideEdgeModal();
+            });
+
+            // Confirm Modal Buttons
+            confirmBtnCancel.addEventListener('click', hideConfirmModal);
+            
+            confirmBtnProceed.addEventListener('click', () => {
+                if (typeof pendingExampleLoad === 'function') {
+                    pendingExampleLoad();
+                }
+                hideConfirmModal();
+            });
+
+            // Example Buttons
+            document.getElementById('btn-ex-turnstile').addEventListener('click', () => {
+                showConfirmModal(
+                    "Loading the 'Turnstile' example will clear your current diagram. Proceed?",
+                    loadTurnstileExample
+                );
+            });
+            
+            document.getElementById('btn-ex-traffic-light').addEventListener('click', () => {
+                showConfirmModal(
+                    "Loading the 'Traffic Light' example will clear your current diagram. Proceed?",
+                    loadTrafficLightExample
+                );
+            });
+            
+            document.getElementById('btn-ex-recognizer').addEventListener('click', () => {
+                showConfirmModal(
+                    "Loading the 'Recognizer' example will clear your current diagram. Proceed?",
+                    loadRecognizerExample
+                );
+            });
+
+            document.getElementById('btn-ex-button-handler').addEventListener('click', () => {
+                showConfirmModal(
+                    "Loading the 'Button Handler' example will clear your current diagram. Proceed?",
+                    loadButtonHandlerExample
+                );
+            });
+
+            document.getElementById('btn-ex-battery-charger').addEventListener('click', () => {
+                showConfirmModal(
+                    "Loading the 'Battery Charger' example will clear your current diagram. Proceed?",
+                    loadBatteryChargerExample
+                );
+            });
+
+
+            // Add State
+            document.getElementById('btn-add-state').addEventListener('click', () => {
+                const nodeId = `s${stateCounter++}`;
+                const newNodeLabel = `State_${stateCounter - 1}`;
+                
+                // Get center of the current viewport to place the new node
+                const viewPosition = network.getViewPosition();
+                const scale = network.getScale();
+                // We need to convert canvas coordinates (center of screen) to DOM coordinates
+                const canvasDOM = canvasContainer.getBoundingClientRect();
+                const x = (canvasDOM.width / 2) / scale + viewPosition.x;
+                const y = (canvasDOM.height / 2) / scale + viewPosition.y;
+
+                nodes.add({
+                    id: nodeId,
+                    label: newNodeLabel,
+                    isFinal: false,
+                    x: x, // Place in center of current view
+                    y: y,
+                    fixed: { x: true, y: true } // New node is fixed by default
+                });
+                
+                if (nodes.length === 1) {
+                    setInitialState(nodeId);
+                }
+                updateNodeStyles();
+            });
+
+            // Add Transition (Toggle Mode)
+            addTransitionBtn.addEventListener('click', () => {
+                if (network.manipulation.editMode) {
+                    // It's already on, turn it off
+                    network.disableEditMode();
+                    addTransitionBtn.classList.remove('btn-toggled');
+                    addTransitionBtn.textContent = 'Add Transition';
+                } else {
+                    // Turn it on
+                    network.addEdgeMode();
+                    addTransitionBtn.classList.add('btn-toggled');
+                    addTransitionBtn.textContent = 'Cancel (Click 2 Nodes)';
+                    resetEditors();
+                }
+            });
+
+            // Fit Content
+            document.getElementById('btn-fit-content').addEventListener('click', () => {
+                if (network) {
+                    network.fit();
+                    showToast("Diagram centered.", "bg-accent");
+                }
+            });
+
+            // Beautify Layout
+            document.getElementById('btn-beautify').addEventListener('click', () => {
+                if (network) {
+                    showToast("Beautifying layout... Please wait.", "bg-accent");
+                    // Unfix all nodes so physics can move them
+                    nodes.get().forEach(node => {
+                        nodes.update({ id: node.id, fixed: { x: false, y: false } });
+                    });
+                    // Re-enable physics and trigger stabilization
+                    network.setOptions( { physics: true } );
+                    network.stabilize(1000); 
+                }
+            });
+            
+            // Clear Diagram
+            document.getElementById('btn-clear-diagram').addEventListener('click', () => {
+                showConfirmModal(
+                    "This will clear the entire diagram. This action cannot be undone. Proceed?",
+                    () => {
+                        clearDiagram();
+                        showToast("Diagram cleared.", "bg-accent");
+                    }
+                );
+            });
+
+            // Delete Selected
+            document.getElementById('btn-delete-selected').addEventListener('click', () => {
+                const selection = network.getSelection();
+                if (selection.nodes.length > 0) {
+                    // Check if we are deleting the initial state
+                    if (selection.nodes.includes(initialStateId)) {
+                        initialStateId = null;
+                    }
+                    nodes.remove(selection.nodes);
+                }
+                if (selection.edges.length > 0) {
+                    edges.remove(selection.edges);
+                }
+                resetEditors();
+            });
+
+            // Set Initial State
+            document.getElementById('btn-set-initial').addEventListener('click', () => {
+                const selectedNodes = network.getSelectedNodes();
+                if (selectedNodes.length > 0) {
+                    setInitialState(selectedNodes[0]);
+                }
+            });
+
+            // Toggle Final State
+            document.getElementById('btn-toggle-final').addEventListener('click', () => {
+                const selectedNodes = network.getSelectedNodes();
+                if (selectedNodes.length > 0) {
+                    toggleFinalState(selectedNodes[0]);
+                }
+            });
+
+            // Update Node Label
+            document.getElementById('btn-update-node').addEventListener('click', () => {
+                const selectedNodes = network.getSelectedNodes();
+                if (selectedNodes.length > 0) {
+                    const newLabel = nodeLabelInput.value.trim();
+                    if (newLabel) {
+                        // Check if label is already in use by another node
+                        const existingNode = nodes.get({
+                            filter: n => n.label === newLabel && n.id !== selectedNodes[0]
+                        });
+                        if (existingNode.length > 0) {
+                            showToast("Error: A node with this label already exists.", "bg-red-600");
+                        } else {
+                            nodes.update({ id: selectedNodes[0], label: newLabel });
+                            nodeLabelEl.textContent = newLabel; // Update the panel title
+                            showToast("Node label updated.");
+                        }
+                    } else {
+                        showToast("Label cannot be empty.", "bg-red-600");
+                    }
+                }
+            });
+
+            // Update Edge Label
+            document.getElementById('btn-update-edge').addEventListener('click', () => {
+                const selectedEdges = network.getSelectedEdges();
+                if (selectedEdges.length > 0) {
+                    const newLabel = edgeLabelInput.value.trim();
+                    if (newLabel) {
+                        edges.update({ id: selectedEdges[0], label: newLabel });
+                        showToast("Transition label updated.");
+                    } else {
+                        showToast("Label cannot be empty.", "bg-red-600");
+                    }
+                }
+            });
+            
+            // Generate Code
+            document.getElementById('btn-generate-code').addEventListener('click', () => {
+                const language = document.getElementById('language-select').value;
+                try {
+                    const fsmModel = buildFsmModel();
+                    let code = '';
+                    switch (language) {
+                        case 'c':
+                            code = generateCCode(fsmModel);
+                            break;
+                        case 'cpp':
+                            code = generateCppCode(fsmModel);
+                            break;
+                        case 'python':
+                            code = generatePythonCode(fsmModel);
+                            break;
+                        default:
+                            code = '// This language is not yet supported.';
+                    }
+                    codeOutputEl.textContent = code;
+                    // Note: Would need a syntax highlighter library for colors
+                } catch (e) {
+                    console.error("Code generation error:", e);
+                    codeOutputEl.textContent = `// Error generating code: ${e.message}`;
+                    showToast(`Error: ${e.message}`, 'bg-red-600');
+                }
+            });
+
+            // Copy Code
+            document.getElementById('btn-copy-code').addEventListener('click', () => {
+                const codeToCopy = codeOutputEl.textContent;
+                // Use execCommand as clipboard API might be restricted in iframes
+                try {
+                    const textArea = document.createElement("textarea");
+                    textArea.value = codeToCopy;
+                    textArea.style.position = "fixed"; //avoid scrolling to bottom
+                    textArea.style.opacity = "0";
+                    document.body.appendChild(textArea);
+                    textArea.focus();
+                    textArea.select();
+                    document.execCommand('copy');
+                    document.body.removeChild(textArea);
+                    showToast("Code copied to clipboard!", 'bg-green-600');
+                } catch (err) {
+                    console.error('Failed to copy text: ', err);
+                    showToast("Failed to copy code.", 'bg-red-600');
+                }
+            });
+
+
+            // --- CODE GENERATION LOGIC ---
+
+            /**
+             * Builds an intermediate, language-agnostic representation of the FSM.
+             * @returns {object} An FSM model object.
+             */
+            function buildFsmModel() {
+                const fsmStates = nodes.get({
+                    fields: ['id', 'label', 'isFinal']
+                });
+                
+                if (fsmStates.length === 0) {
+                    throw new Error("Cannot generate code: No states defined.");
+                }
+                
+                if (initialStateId === null) {
+                    throw new Error("Cannot generate code: No initial state set.");
+                }
+
+                const fsmTransitions = edges.get({
+                    fields: ['from', 'to', 'label']
+                });
+                
+                const stateMap = new Map(fsmStates.map(s => [s.id, s.label]));
+
+                // Process transitions
+                const transitions = [];
+                const inputAlphabet = new Set();
+                
+                fsmTransitions.forEach(t => {
+                    if (!t.label || t.label.trim() === "") {
+                        throw new Error(`Transition from ${stateMap.get(t.from)} to ${stateMap.get(t.to)} has no label.`);
+                    }
+                    const inputs = t.label.split(',').map(s => s.trim()).filter(Boolean);
+                    inputs.forEach(input => {
+                        inputAlphabet.add(input);
+                        transitions.push({
+                            from: stateMap.get(t.from),
+                            to: stateMap.get(t.to),
+                            input: input
+                        });
+                    });
+                });
+
+                return {
+                    states: fsmStates.map(s => s.label),
+                    initialState: stateMap.get(initialStateId),
+                    finalStates: fsmStates.filter(s => s.isFinal).map(s => s.label),
+                    transitions: transitions,
+                    alphabet: Array.from(inputAlphabet)
+                };
+            }
+
+            /**
+             * Generates C code from the FSM model.
+             * @param {object} fsm - The FSM model from buildFsmModel.
+             * @returns {string} Generated C code.
+             */
+            function generateCCode(fsm) {
+                let code = `/* --- Generated FSM Code (C) --- */\n\n`;
+                code += `#include <stdio.h>\n\n`;
+                
+                // 1. Enum for states
+                code += `typedef enum {\n`;
+                fsm.states.forEach(state => {
+                    code += `    ${state},\n`;
+                });
+                code += `    STATE_ERROR,      // Represents an invalid state\n`;
+                code += `    STATE_FINAL_GENERIC // Generic final state (if needed)\n`;
+                code += `} State_t;\n\n`;
+                
+                // 2. Initial state
+                code += `// The FSM's current state\n`;
+                code += `State_t current_state = ${fsm.initialState};\n\n`;
+
+                // 3. Helper to get input
+                code += `/* * Placeholder function to get the next input character.
+ * Replace with your application's specific logic.
+ */\n`;
+                code += `char get_next_input() {\n`;
+                code += `    int c = getchar(); // Example: read from stdin\n`;
+                code += `    if (c == EOF) {\n`;
+                code += `        return '\\0'; // End of input\n`;
+                code += `    }\n`;
+                code += `    // Skip whitespace like newline\n`;
+                code += `    while (c == '\\n' || c == '\\r' || c == '\\t') {\n`;
+                code += `        c = getchar();\n`;
+                code += `        if (c == EOF) return '\\0';\n`;
+                code += `    }\n`;
+                code += `    return (char)c;\n`;
+                code += `}\n\n`;
+
+                // 4. is_final_state function
+                code += `/*
+ * Function to check if a state is a final (accepting) state.
+ */\n`;
+                code += `int is_final_state(State_t state) {\n`;
+                if (fsm.finalStates.length === 0) {
+                    code += `    (void)state; // Unused parameter\n`;
+                    code += `    return 0; // No final states defined\n`;
+                } else {
+                    code += `    switch (state) {\n`;
+                    fsm.finalStates.forEach(state => {
+                        code += `        case ${state}:\n`;
+                    });
+                    code += `            return 1;\n`;
+                    code += `        default:\n`;
+                    code += `            return 0;\n`;
+                    code += `    }\n`;
+                }
+                code += `}\n\n`;
+
+                // 5. fsm_step function
+                code += `/*
+ * Processes a single input character and transitions the FSM.
+ */\n`;
+                code += `void fsm_step(char input) {\n`;
+                code += `    if (input == '\\0') {\n`;
+                code += `        current_state = STATE_ERROR; // Handle end of input\n`;
+                code += `        return;\n`;
+                code += `    }\n\n`;
+                code += `    State_t next_state = STATE_ERROR; // Default to error\n\n`;
+                code += `    switch (current_state) {\n`;
+                
+                fsm.states.forEach(state => {
+                    code += `        case ${state}:\n`;
+                    const stateTransitions = fsm.transitions.filter(t => t.from === state);
+                    if (stateTransitions.length > 0) {
+                        stateTransitions.forEach((t, index) => {
+                            const elseIf = index > 0 ? "else if" : "if";
+                            code += `            ${elseIf} (input == '${t.input}') {\n`;
+                            code += `                next_state = ${t.to};\n`;
+                            code += `            }\n`;
+                        });
+                    } else {
+                         code += `            // No transitions from this state\n`;
+                    }
+                    code += `            break;\n\n`;
+                });
+                
+                code += `        default:\n`;
+                code += `            // State is already STATE_ERROR or an unhandled state\n`;
+                code += `            next_state = STATE_ERROR;\n`;
+                code += `            break;\n`;
+                code += `    }\n\n`;
+                code += `    current_state = next_state;\n`;
+                code += `}\n\n`;
+
+                // 6. Main function
+                code += `/*
+ * Main entry point to run the FSM.
+ */\n`;
+                code += `int main() {\n`;
+                code += `    printf("FSM Initialized. Initial state: ${fsm.initialState}\\n");\n`;
+                code += `    printf("Enter input sequence (one char at a time, press Enter):\\n");\n\n`;
+                code += `    char input;\n`;
+                code += `    while ((input = get_next_input()) != '\\0') {\n`;
+                code += `        printf("Input: '%c' -> ", input);\n`;
+                code += `        fsm_step(input);\n`;
+                code += `        \n`;
+                code += `        // Print current state (requires a helper function)\n`;
+                code += `        // Note: You would need a state_to_string function for this to work\n`;
+                code += `        // printf("New State: %d\\n", current_state); \n`;
+                code += `        \n`;
+                code += `        if (current_state == STATE_ERROR) {\n`;
+                code += `            printf("State: ERROR\\n");\n`;
+                code += `            printf("FSM halted due to invalid transition.\\n");\n`;
+                code += `            break;\n`;
+                code += `        }\n`;
+                code += `    }\n`;
+                code += `\n    printf("\\n--- FSM Halted ---\\n");\n`;
+                code += `    if (is_final_state(current_state)) {\n`;
+                code += `        printf("Result: ACCEPT (ended in a final state)\\n");\n`;
+                code += `    } else {\n`;
+                code += `        printf("Result: REJECT (did not end in a final state)\\n");\n`;
+                code += `    }\n\n`;
+                code += `    return 0;\n`;
+                code += `}\n`;
+                
+                return code;
+            }
+            
+            /**
+             * Generates C++ code from the FSM model.
+             * @param {object} fsm - The FSM model from buildFsmModel.
+             * @returns {string} Generated C++ code.
+             */
+            function generateCppCode(fsm) {
+                let code = `/* --- Generated FSM Code (C++) --- */\n\n`;
+                code += `#include <iostream>\n`;
+                code += `#include <string>\n\n`;
+                
+                code += `class FiniteStateMachine {\n`;
+                code += `public:\n`;
+                
+                // 1. Enum for states
+                code += `    enum State {\n`;
+                fsm.states.forEach(state => {
+                    code += `        ${state},\n`;
+                });
+                code += `        STATE_ERROR\n`;
+                code += `    };\n\n`;
+                
+                // 2. Constructor
+                code += `    FiniteStateMachine() : m_state(${fsm.initialState}) {\n`;
+                code += `        std::cout << "FSM Initialized. Initial state: " << stateToString(m_state) << std::endl;\n`;
+                code += `    }\n\n`;
+
+                // 3. processInput method
+                code += `    void processInput(char input) {\n`;
+                code += `        State next_state = STATE_ERROR; // Default to error\n\n`;
+                code += `        switch (m_state) {\n`;
+                
+                fsm.states.forEach(state => {
+                    code += `            case ${state}:\n`;
+                    const stateTransitions = fsm.transitions.filter(t => t.from === state);
+                    if (stateTransitions.length > 0) {
+                        stateTransitions.forEach((t, index) => {
+                            const elseIf = index > 0 ? "else if" : "if";
+                            code += `                ${elseIf} (input == '${t.input}') {\n`;
+                            code += `                    next_state = ${t.to};\n`;
+                            code += `                }\n`;
+                        });
+                    } else {
+                         code += `                // No transitions from this state\n`;
+                    }
+                    code += `                break;\n\n`;
+                });
+                
+                code += `            case STATE_ERROR:\n`;
+                code += `            default:\n`;
+                code += `                next_state = STATE_ERROR;\n`;
+                code += `                break;\n`;
+                code += `        }\n\n`;
+                code += `        m_state = next_state;\n`;
+                code += `    }\n\n`;
+
+                // 4. isFinalState method
+                code += `    bool isFinalState() const {\n`;
+                if (fsm.finalStates.length === 0) {
+                    code += `        return false; // No final states defined\n`;
+                } else {
+                    code += `        switch (m_state) {\n`;
+                    fsm.finalStates.forEach(state => {
+                        code += `            case ${state}:\n`;
+                    });
+                    code += `                return true;\n`;
+                    code += `            default:\n`;
+                    code += `                return false;\n`;
+                    code += `        }\n`;
+                }
+                code += `    }\n\n`;
+                
+                // 5. isInErrorState method
+                code += `    bool isInErrorState() const {\n`;
+                code += `        return m_state == STATE_ERROR;\n`;
+                code += `    }\n\n`;
+                
+                // 6. getCurrentStateAsString method
+                code += `    std::string getCurrentStateAsString() const {\n`;
+                code += `        return stateToString(m_state);\n`;
+                code += `    }\n\n`;
+
+                code += `private:\n`;
+                code += `    State m_state;\n\n`;
+                
+                // 7. stateToString helper
+                code += `    std::string stateToString(State state) const {\n`;
+                code += `        switch (state) {\n`;
+                fsm.states.forEach(state => {
+                    code += `            case ${state}: return "${state}";\n`;
+                });
+                code += `            case STATE_ERROR: return "STATE_ERROR";\n`;
+                code += `            default: return "UNKNOWN";\n`;
+                code += `        }\n`;
+                code += `    }\n`;
+                
+                code += `};\n\n`;
+
+                // 8. Main function
+                code += `/*
+ * Main entry point to run the FSM.
+ */\n`;
+                code += `int main() {\n`;
+                code += `    FiniteStateMachine fsm;\n`;
+                code += `    std::cout << "Enter input sequence (one char at a time, press Enter):" << std::endl;\n\n`;
+                code += `    char input;\n`;
+                code += `    while (std::cin >> input) {\n`;
+                code += `        std::cout << "Input: '" << input << "' -> ";\n`;
+                code += `        fsm.processInput(input);\n`;
+                code += `        std::cout << "New State: " << fsm.getCurrentStateAsString() << std::endl;\n\n`;
+                
+                code += `        if (fsm.isInErrorState()) {\n`;
+                code += `            std::cout << "FSM halted due to invalid transition." << std::endl;\n`;
+                code += `            break;\n`;
+                code += `        }\n`;
+                code += `    }\n\n`;
+                code += `    std::cout << "--- FSM Halted ---" << std::endl;\n`;
+                code += `    if (fsm.isFinalState()) {\n`;
+                code += `        std::cout << "Result: ACCEPT (ended in a final state)" << std::endl;\n`;
+                code += `    } else {\n`;
+                code += `        std::cout << "Result: REJECT (did not end in a final state)" << std::endl;\n`;
+                code += `    }\n\n`;
+                code += `    return 0;\n`;
+                code += `}\n`;
+
+                return code;
+            }
+
+            /**
+             * Generates Python code from the FSM model.
+             * @param {object} fsm - The FSM model from buildFsmModel.
+             * @returns {string} Generated Python code.
+             */
+            function generatePythonCode(fsm) {
+                let code = `""" --- Generated FSM Code (Python) --- """\n\n`;
+                
+                // 1. Class definition
+                code += `class FiniteStateMachine:\n`;
+                
+                // 2. States as class attributes
+                code += `    # Define states\n`;
+                fsm.states.forEach(state => {
+                    code += `    STATE_${state} = "${state}"\n`;
+                });
+                code += `    STATE_ERROR = "STATE_ERROR"\n\n`;
+                
+                // 3. __init__
+                code += `    def __init__(self):\n`;
+                code += `        self.initial_state = self.STATE_${fsm.initialState}\n`;
+                code += `        self.current_state = self.initial_state\n`;
+                
+                // 4. Final states
+                code += `        self.final_states = {\n`;
+                if (fsm.finalStates.length > 0) {
+                    fsm.finalStates.forEach(state => {
+                        code += `            self.STATE_${state},\n`;
+                    });
+                }
+                code += `        }\n`;
+                
+                // 5. Transitions
+                code += `        self.transitions = {\n`;
+                fsm.states.forEach(state => {
+                    code += `            self.STATE_${state}: {\n`;
+                    const stateTransitions = fsm.transitions.filter(t => t.from === state);
+                    if (stateTransitions.length > 0) {
+                        stateTransitions.forEach(t => {
+                            code += `                '${t.input}': self.STATE_${t.to},\n`;
+                        });
+                    }
+                    code += `            },\n`;
+                });
+                code += `            self.STATE_ERROR: {},\n`;
+                code += `        }\n\n`;
+
+                // 6. process_input method
+                code += `    def process_input(self, input_char):\n`;
+                code += `        """Processes a single input character and transitions the FSM."""\n`;
+                code += `        if self.current_state == self.STATE_ERROR:\n`;
+                code += `            return\n\n`;
+                code += `        state_transitions = self.transitions.get(self.current_state, {})\n`;
+                code += `        self.current_state = state_transitions.get(input_char, self.STATE_ERROR)\n\n`;
+
+                // 7. is_in_final_state method
+                code += `    def is_in_final_state(self):\n`;
+                code += `        """Checks if the FSM is currently in a final (accepting) state."""\n`;
+                code += `        return self.current_state in self.final_states\n\n`;
+
+                // 8. is_in_error_state method
+                code += `    def is_in_error_state(self):\n`;
+                code += `        """Checks if the FSM has transitioned to an error state."""\n`;
+                code += `        return self.current_state == self.STATE_ERROR\n\n`;
+                
+                // 9. reset method
+                code += `    def reset(self):\n`;
+                code += `        """Resets the FSM to its initial state."""\n`;
+                code += `        self.current_state = self.initial_state\n\n`;
+
+                // 10. Main block
+                code += `\n# --- Main execution ---
+if __name__ == "__main__":\n`;
+                code += `    fsm = FiniteStateMachine()\n`;
+                code += `    print(f"FSM Initialized. Initial state: {fsm.current_state}")\n`;
+                code += `    print("Enter input sequence (one char at a time, press Enter):")\n\n`;
+                code += `    try:\n`;
+                code += `        while True:\n`;
+                code += `            char = input("> ")\n`;
+                code += `            if not char:  # Handle empty input (e.g., just pressing Enter)\n`;
+                code += `                continue\n`;
+                code += `            char = char[0]  # Take only the first character\n\n`;
+                code += `            fsm.process_input(char)\n`;
+                code += `            print(f"  Input: '{char}' -> New State: {fsm.current_state}")\n\n`;
+                code += `            if fsm.is_in_error_state():\n`;
+                code += `                print("FSM halted due to invalid transition.")\n`;
+                code += `                break\n`;
+                code += `    except EOFError:\n`;
+                code += `        print("\\n--- FSM Halted (End of Input) ---")\n\n`;
+                
+                code += `    if fsm.is_in_final_state():\n`;
+                code += `        print("Result: ACCEPT (ended in a final state)")\n`;
+                code += `    else:\n`;
+                code += `        print("Result: REJECT (did not end in a final state)")\n`;
+
+                return code;
+            }
+            
+            // --- INITIALIZATION CALL ---
+            initializeNetwork();
+            // We must call updateNodeStyles *after* initializing the network
+            // to apply the sizing constraints to any nodes that might be loaded
+            // (e.g., if we add a "load from save" feature later)
+            updateNodeStyles();
+            
+            showToast("Welcome to the FSM Generator!", 'bg-accent');
+        });
+    </script>
+</body>
+</html>
